@@ -26,7 +26,13 @@ jobs:
           NDKV=$(ls $ANDROID_SDK_ROOT/ndk | sort -V | head -1)
           echo "NDK: $NDKV"
           sed -i "s/compileSdk 34/compileSdk 34\n    ndkVersion '$NDKV'/" app/build.gradle
-          cat $C
+          {
+            printf 'pluginManagement {\n    repositories {\n        google()\n        mavenCentral()\n        gradlePluginPortal()\n    }\n}\n'
+            printf 'dependencyResolutionManagement {\n    repositories {\n        google()\n        mavenCentral()\n    }\n}\n'
+            cat settings.gradle
+          } > settings.tmp
+          mv settings.tmp settings.gradle
+          cat settings.gradle $C
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
