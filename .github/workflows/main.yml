@@ -1,0 +1,56 @@
+name: Build Black Water Android APK
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack project zip
+        run: |
+          unzip -q "$(ls *.zip | sort | tail -1)" -d proj
+          P=$(dirname "$(find proj -name settings.gradle | head -1)")
+          echo "PROJ=$GITHUB_WORKSPACE/$P" >> $GITHUB_ENV
+          ls "$P"
+      - name: Fix native build (glue, jnigraphics, NDK)
+        working-directory: ${{ env.PROJ }}
+        run: |
+          C=app/src/main/cpp/CMakeLists.txt
+          sed -i 's/project(black_water CXX)/project(black_water C CXX)/' $C
+          sed -i 's#add_library(black_water SHARED main.cpp)#add_library(black_water SHARED main.cpp ${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c)#' $C
+          sed -i 's/aaudio)/aaudio jnigraphics)/' $C
+          NDKV=$(ls $ANDROID_SDK_ROOT/ndk | sort -V | head -1)
+          echo "NDK: $NDKV"
+          sed -i "s/compileSdk 34/compileSdk 34\n    ndkVersion '$NDKV'/" app/build.gradle
+          cat $C
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+      - name: Build debug APK
+        working-directory: ${{ env.PROJ }}
+        run: |
+          for i in 1 2 3; do
+            gradle :app:assembleDebug --no-daemon && break
+            if [ "$i" = "3" ]; then exit 1; fi
+            echo "Try $i failed, waiting 60 s"
+            sleep 60
+          done
+      - name: Rename APK
+        run: cp "$PROJ"/app/build/outputs/apk/debug/*.apk BlackWater.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "bw-android-v${{ github.run_number }}" BlackWater.apk --title "Black Water (Android)" --notes "Native Android build"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlackWater-apk
+          path: BlackWater.apk
